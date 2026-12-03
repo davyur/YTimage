@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Галерея Фото</title>
+    <style>
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #1e1e1e;
+            color: #fff;
+            overflow-x: hidden;
+        }
+        header {
+            background: #2d2d2d;
+            padding: 15px 20px;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        header h1 { margin: 0; font-size: 20px; color: #00a8ff; }
+        .btn {
+            background: #0078d4;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background 0.2s;
+        }
+        .btn:hover { background: #005a9e; }
+        
+        /* Стена фото */
+        #gallery {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+            gap: 10px;
+            padding: 20px;
+        }
+        .tile {
+            aspect-ratio: 1 / 1;
+            overflow: hidden;
+            border-radius: 8px;
+            cursor: pointer;
+            position: relative;
+            background: #333;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .tile:hover {
+            transform: scale(1.03);
+            box-shadow: 0 8px 15px rgba(0,0,0,0.5);
+            z-index: 10;
+        }
+        .tile img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        /* Контекстное меню */
+        .context-menu {
+            display: none;
+            position: absolute;
+            background: #2c2c2c;
+            border: 1px solid #444;
+            border-radius: 6px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.6);
+            z-index: 2000;
+            list-style: none;
+            padding: 5px 0;
+            margin: 0;
+            min-width: 180px;
+        }
+        .context-menu li {
+            padding: 10px 20px;
+            color: #eee;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .context-menu li:hover {
+            background: #0078d4;
+            color: #fff;
+        }
+
+        /* Просмотр (Отдельное окно / Модальное) */
+        .lightbox {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0; top: 0;
+            width: 100%; height: 100%;
+            background: rgba(0,0,0,0.95);
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+        }
+        .lightbox-content {
+            max-width: 90%;
+            max-height: 80vh;
+            box-shadow: 0 0 30px rgba(0,0,0,0.8);
+            border-radius: 4px;
+        }
+        .caption {
+            color: #ccc;
+            padding: 15px;
+            font-size: 16px;
+            text-align: center;
+        }
+        .close, .prev, .next, .new-window-btn {
+            position: absolute;
+            color: #fff;
+            font-size: 30px;
+            cursor: pointer;
+            background: rgba(255,255,255,0.1);
+            width: 50px;
+            height: 50px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            border-radius: 50%;
+            transition: background 0.2s;
+            user-select: none;
+        }
+        .close:hover, .prev:hover, .next:hover, .new-window-btn:hover { background: rgba(255,255,255,0.3); }
+        .close { top: 20px; right: 20px; }
+        .prev { left: 20px; top: 50%; transform: translateY(-50%); }
+        .next { right: 20px; top: 50%; transform: translateY(-50%); }
+        .new-window-btn {
+            top: 20px;
+            right: 90px;
+            font-size: 20px;
+            width: auto;
+            padding: 0 15px;
+            border-radius: 25px;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>📷 Галерея</h1>
+        <button class="btn" onclick="document.getElementById('folderInput').click()">Выбрать папку</button>
+        <button class="btn" onclick="document.getElementById('fileInput').click()">Выбрать файлы</button>
+        <input type="file" id="folderInput" webkitdirectory directory multiple accept="image/*" style="display:none">
+        <input type="file" id="fileInput" multiple accept="image/*" style="display:none">
+    </header>
+
+    <main id="gallery"></main>
+
+    <!-- Контекстное меню -->
+    <ul id="contextMenu" class="context-menu">
+        <li data-action="info">ℹ️ Информация</li>
+        <li data-action="open">👁️ Открыть</li>
+        <li data-action="rename">✏️ Переименовать</li>
+        <li data-action="copy">📋 Копировать</li>
+        <li data-action="delete">🗑️ Удалить</li>
+    </ul>
+
+    <!-- Окно просмотра -->
+    <div id="lightbox" class="lightbox">
+        <span class="close" onclick="closeLightbox()">&times;</span>
+        <div class="new-window-btn" onclick="openInNewWindow()">↗ В отдельном окне</div>
+        <span class="prev" onclick="prevImage()">&#10094;</span>
+        <span class="next" onclick="nextImage()">&#10095;</span>
+        <img class="lightbox-content" id="lightboxImg">
+        <div class="caption" id="caption"></div>
+    </div>
+
+    <script>
+        let images = [];
+        let currentLightboxIndex = 0;
+        let selectedTile = null;
+        let selectedTileIndex = -1;
+
+        const gallery = document.getElementById('gallery');
+        const contextMenu = document.getElementById('contextMenu');
+        const lightbox = document.getElementById('lightbox');
+        const lightboxImg = document.getElementById('lightboxImg');
+        const caption = document.getElementById('caption');
+
+        // Обработка выбора файлов
+        document.getElementById('folderInput').addEventListener('change', handleFiles);
+        document.getElementById('fileInput').addEventListener('change', handleFiles);
+
+        function handleFiles(e) {
+            const files = Array.from(e.target.files).filter(f => f.type.startsWith('image/'));
+            images = []; // Сброс
+            gallery.innerHTML = '';
+
+            files.forEach((file, index) => {
+                const url = URL.createObjectURL(file);
+                images.push({ url, name: file.name, size: file.size, type: file.type, file });
+                
+                const tile = document.createElement('div');
+                tile.className = 'tile';
+                tile.dataset.index = index;
+                tile.title = file.name;
+                tile.innerHTML = `<img src="${url}" alt="${file.name}">`;
+                
+                tile.addEventListener('click', () => openLightbox(index));
+                tile.addEventListener('contextmenu', showContextMenu);
+                
+                gallery.appendChild(tile);
+            });
+        }
+
+        // Контекстное меню
+        function showContextMenu(e) {
+            e.preventDefault();
+            selectedTile = e.currentTarget;
+            selectedTileIndex = parseInt(selectedTile.dataset.index);
+            
+            contextMenu.style.display = 'block';
+            
+            // Позиционирование, чтобы не вылезало за границы экрана
+            let x = e.pageX;
+            let y = e.pageY;
+            if (x + contextMenu.offsetWidth > window.innerWidth) x = window.innerWidth - contextMenu.offsetWidth - 10;
+            if (y + contextMenu.offsetHeight > window.innerHeight) y = window.innerHeight - contextMenu.offsetHeight - 10;
+            
+            contextMenu.style.left = `${x}px`;
+            contextMenu.style.top = `${y}px`;
+        }
+
+        document.addEventListener('click', () => contextMenu.style.display = 'none');
+
+        contextMenu.addEventListener('click', async (e) => {
+            const action = e.target.dataset.action;
+            if (!action || selectedTileIndex === -1) return;
+            
+            const imgData = images[selectedTileIndex];
+
+            switch(action) {
+                case 'info':
+                    alert(`Имя: ${imgData.name}\nРазмер: ${(imgData.size / 1024).toFixed(2)} КБ\nТип: ${imgData.type}`);
+                    break;
+                case 'open':
+                    openLightbox(selectedTileIndex);
+                    break;
+                case 'rename':
+                    const newName = prompt("Введите новое имя файла:", imgData.name);
+                    if (newName && newName.trim() !== "") {
+                        imgData.name = newName;
+                        selectedTile.title = newName;
+                    }
+                    break;
+                case 'copy':
+                    try {
+                        const response = await fetch(imgData.url);
+                        const blob = await response.blob();
+                        await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
+                        alert("Изображение скопировано в буфер обмена!");
+                    } catch (err) {
+                        navigator.clipboard.writeText(imgData.name);
+                        alert("Не удалось скопировать картинку, скопировано имя файла.");
+                    }
+                    break;
+                case 'delete':
+                    if(confirm(`Удалить "${imgData.name}" из галереи?`)) {
+                        selectedTile.remove();
+                        images.splice(selectedTileIndex, 1);
+                        // Обновляем индексы
+                        document.querySelectorAll('.tile').forEach((t, i) => t.dataset.index = i);
+                    }
+                    break;
+            }
+            contextMenu.style.display = 'none';
+        });
+
+        // Просмотр (Lightbox)
+        function openLightbox(index) {
+            currentLightboxIndex = index;
+            updateLightbox();
+            lightbox.style.display = 'flex';
+        }
+
+        function closeLightbox() {
+            lightbox.style.display = 'none';
+        }
+
+        function updateLightbox() {
+            const imgData = images[currentLightboxIndex];
+            lightboxImg.src = imgData.url;
+            caption.textContent = imgData.name;
+        }
+
+        function nextImage() {
+            currentLightboxIndex = (currentLightboxIndex + 1) % images.length;
+            updateLightbox();
+        }
+
+        function prevImage() {
+            currentLightboxIndex = (currentLightboxIndex - 1 + images.length) % images.length;
+            updateLightbox();
+        }
+
+        function openInNewWindow() {
+            const imgData = images[currentLightboxIndex];
+            const win = window.open('', '_blank');
+            win.document.write(`
+                <html>
+                <head><title>${imgData.name}</title></head>
+                <body style="margin:0; display:flex; justify-content:center; align-items:center; height:100vh; background:#000;">
+                    <img src="${imgData.url}" style="max-width:100%; max-height:100%; object-fit:contain;">
+                </body>
+                </html>
+            `);
+        }
+
+        // Навигация стрелочками
+        document.addEventListener('keydown', (e) => {
+            if (lightbox.style.display === 'flex') {
+                if (e.key === 'ArrowRight') nextImage();
+                if (e.key === 'ArrowLeft') prevImage();
+                if (e.key === 'Escape') closeLightbox();
+            }
+        });
+    </script>
+</body>
+</html>
